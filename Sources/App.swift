@@ -64,11 +64,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.menu = menu
 
         hotKey()
+        // A click in any other app closes the language list and the settings.
+        NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [layout] _ in layout.menu = false; layout.settings = false }
         AudioTap.onOutputChange { [engine] in Task { @MainActor in if engine.running { engine.start() } } }
         if let i = CommandLine.arguments.firstIndex(of: "--debug"), CommandLine.arguments.count > i + 1 {
             debug(to: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
         }
+        if CommandLine.arguments.contains("--log") { log() }
         engine.start()
+    }
+
+    private func log() {
+        setvbuf(stdout, nil, _IOLBF, 0)
+        debugSub = engine.$status.removeDuplicates().sink { if let s = $0 { print("status:", s) } }
+        engine.onRow = logRow
+        engine.onSwitch = { print(String(format: "AUTO -> %@ at %.1f", $0.name, $1)) }
     }
 
     /// Clicking the app again brings the box back.
@@ -144,10 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var debugSub: Any?
     /// Prints status and lines, and saves pictures of the box. Also opens the settings and transcript once, to be looked at.
     private func debug(to dir: URL) {
-        setvbuf(stdout, nil, _IOLBF, 0)
-        debugSub = engine.$status.removeDuplicates().sink { if let s = $0 { print("status:", s) } }
-        engine.onRow = logRow
-        engine.onSwitch = { print(String(format: "AUTO -> %@ at %.1f", $0.name, $1)) }
+        log()
         func shot(_ v: NSView?, _ name: String) {
             guard let v, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
             v.cacheDisplay(in: v.bounds, to: r)
@@ -160,6 +167,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if n % 3 == 0 { shot(panel.contentView, "box\(n)") }
                 if n == 13 { layout.settings = true }
                 if n == 15 { shot(panel.contentView, "settings"); layout.settings = false }
+                if n == 16 || n == 18 {   // the language list, also at the smallest width. Closed soon, as any click elsewhere closes it.
+                    let name = n == 16 ? "menu" : "menu-narrow", old = panel.frame
+                    if n == 18 { panel.setContentSize(.init(width: 380, height: old.height)) }
+                    layout.menu = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [self] in
+                        print(name, "open:", layout.menu); shot(panel.contentView, name)
+                        layout.menu = false; panel.setFrame(old, display: true)
+                    }
+                }
                 if n == 20 {   // drop the box near the top, check it stays put, then put it back
                     let old = panel.frame
                     panel.setFrameOrigin(.init(x: old.minX, y: 700))

@@ -5,7 +5,8 @@ import SwiftUI
 /// Where the box is and what is open. Shared by the window and its content.
 final class Layout: ObservableObject {
     @Published var flipped = false        // near the top of the screen the controls go under the box
-    @Published var settings = false
+    @Published var settings = false { didSet { if settings { menu = false } } }
+    @Published var menu = false { didSet { if menu { settings = false } } }   // the language list
     @Published var hover = false
     var boxHeight = 40.0
     var dropped: () -> Void = {}          // called when a drag ends
@@ -59,7 +60,7 @@ struct BoxView: View {
     @AppStorage("showOriginal") private var showOriginal = false
     @Environment(\.accessibilityReduceMotion) private var still
 
-    private var open: Bool { layout.hover || layout.settings || !engine.running }
+    private var open: Bool { layout.hover || layout.settings || layout.menu || !engine.running }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -69,8 +70,10 @@ struct BoxView: View {
                     box
                     if open { toolbar.padding(.top, 6) }
                     if layout.settings { settings.padding(.top, 6) }
+                    if layout.menu { languages.padding(.top, 6) }
                 } else {
                     if layout.settings { settings.padding(.bottom, 6) }
+                    if layout.menu { languages.padding(.bottom, 6) }
                     if open { toolbar.padding(.bottom, 6) }
                     box
                 }
@@ -155,14 +158,16 @@ struct BoxView: View {
 
     private var toolbar: some View {
         HStack(spacing: 2) {
-            Button { layout.settings.toggle() } label: {
+            Button { layout.menu.toggle() } label: {
                 HStack(spacing: 8) {
                     if engine.running { Meter(engine: engine) }
-                    Text(languageLabel).font(.system(size: 13, weight: .medium))
+                    Text(languageLabel).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).opacity(0.75)
+                        .rotationEffect(.degrees(layout.menu ? 180 : 0))
                 }
                 .padding(.horizontal, 8).frame(height: 28).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).help("Change the language")
+            .buttonStyle(.plain).help("Change the language").accessibilityLabel("Language: \(languageLabel)")
             Spacer(minLength: 8)
             tool(engine.running ? "pause.fill" : "play.fill", engine.running ? "Pause" : "Start") { engine.running ? engine.stop() : engine.start() }
             tool("text.quote", "Transcript") { layout.transcript() }
@@ -186,53 +191,79 @@ struct BoxView: View {
         .buttonStyle(.plain).help(name).accessibilityLabel(name)
     }
 
+    // MARK: language list
+
+    private var languages: some View {
+        VStack(spacing: 0) {
+            language("Auto", note: "Finds the language", on: engine.choice == nil) { engine.choice = nil }
+            Divider().overlay(.white.opacity(0.15)).padding(.vertical, 4)
+            ForEach(Lang.allCases.sorted { $0.name < $1.name }) { l in
+                language(l.name, note: engine.missing.contains(l) ? "Needs a download" : "", on: engine.choice == l) { engine.choice = l }
+            }
+        }
+        .padding(6)
+        .frame(width: 270)
+        .background(Color(white: 0.11), in: RoundedRectangle(cornerRadius: 12))
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func language(_ name: String, note: String, on: Bool, _ pick: @escaping () -> Void) -> some View {
+        Button { pick(); layout.menu = false } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.sotto).opacity(on ? 1 : 0).frame(width: 14)
+                Text(name).font(.system(size: 13, weight: on ? .semibold : .regular))
+                Spacer(minLength: 8)
+                Text(note).font(.system(size: 11)).opacity(0.7)
+            }
+            .padding(.horizontal, 8).frame(height: 28)
+        }
+        .buttonStyle(RowStyle())
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    // MARK: settings
+
     private var settings: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 9) {
+            stepper("Text size", "\(Int(size))", { size = max(14, size - 2) }, { size = min(44, size + 2) })
+            stepper("Background darkness", "\(Int(background))%", { background = max(0, background - 10) }, { background = min(100, background + 10) })
+            stepper("Sentences on screen", note: "How many stay visible at once", "\(lines)", { lines = max(1, lines - 1) }, { lines = min(3, lines + 1) })
             HStack(spacing: 4) {
-                chip("Auto", engine.choice == nil) { engine.choice = nil }
-                ForEach(Lang.allCases) { l in chip(l.name, engine.choice == l, missing: engine.missing.contains(l)) { engine.choice = l } }
+                label("Show original language", "The words as spoken, above the English")
+                Spacer(minLength: 8)
+                chip("Off", !showOriginal) { showOriginal = false }
+                chip("On", showOriginal) { showOriginal = true }
             }
-            HStack(spacing: 24) {
-                stepper("Text size", "\(Int(size))", { size = max(14, size - 2) }, { size = min(44, size + 2) })
-                stepper("Background", "\(Int(background))%", { background = max(0, background - 10) }, { background = min(100, background + 10) })
-            }
-            HStack(spacing: 24) {
-                stepper("Sentences", "\(lines)", { lines = max(1, lines - 1) }, { lines = min(3, lines + 1) })
-                HStack(spacing: 4) {
-                    Text("Original words").font(.system(size: 13)).opacity(0.8)
-                    Spacer(minLength: 0)
-                    chip("Off", !showOriginal) { showOriginal = false }
-                    chip("On", showOriginal) { showOriginal = true }
-                }
-                .frame(maxWidth: .infinity)
-            }
-            Text((engine.missing.isEmpty ? "" : "The arrow marks a language that needs a free download first. ") + "Control-Option-S shows or hides Sotto from any app.")
-                .fixedSize(horizontal: false, vertical: true).font(.system(size: 11)).opacity(0.65)
+            Text("Control-Option-S shows or hides Sotto from any app.").font(.system(size: 11)).opacity(0.65)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(white: 0.11), in: RoundedRectangle(cornerRadius: 12))
     }
 
-    private func chip(_ name: String, _ on: Bool, missing: Bool = false, _ action: @escaping () -> Void) -> some View {
+    private func label(_ name: String, _ note: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(name).font(.system(size: 13))
+            if !note.isEmpty { Text(note).font(.system(size: 11)).opacity(0.65) }
+        }
+        .lineLimit(1)
+    }
+
+    private func chip(_ name: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 4) {
-                Text(name).font(.system(size: 13, weight: on ? .semibold : .regular)).lineLimit(1).fixedSize()
-                if missing { Image(systemName: "arrow.down.circle").font(.system(size: 11, weight: .semibold)) }
-            }
+            Text(name).font(.system(size: 13, weight: on ? .semibold : .regular)).lineLimit(1).fixedSize()
                 .foregroundStyle(on ? .black : .white)
                 .padding(.horizontal, 9).frame(height: 26)
                 .background(on ? Color.sotto : Color(white: 0.2), in: RoundedRectangle(cornerRadius: 7))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
-        .accessibilityLabel(missing ? "\(name), needs a download" : name)
     }
 
-    private func stepper(_ name: String, _ value: String, _ less: @escaping () -> Void, _ more: @escaping () -> Void) -> some View {
+    private func stepper(_ name: String, note: String = "", _ value: String, _ less: @escaping () -> Void, _ more: @escaping () -> Void) -> some View {
         HStack(spacing: 4) {
-            Text(name).font(.system(size: 13)).opacity(0.8)
-            Spacer(minLength: 0)
+            label(name, note)
+            Spacer(minLength: 8)
             step("minus", "Less: \(name)", less)
             Text(value).font(.system(size: 13, weight: .medium)).monospacedDigit().frame(width: 40)
             step("plus", "More: \(name)", more)
@@ -246,6 +277,17 @@ struct BoxView: View {
                 .background(Color(white: 0.2), in: RoundedRectangle(cornerRadius: 7)).contentShape(Rectangle())
         }
         .buttonStyle(.plain).accessibilityLabel(name)
+    }
+}
+
+/// A list row that lights up under the pointer.
+struct RowStyle: ButtonStyle {
+    @State private var over = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(Color.white.opacity(configuration.isPressed ? 0.2 : over ? 0.12 : 0), in: RoundedRectangle(cornerRadius: 7))
+            .contentShape(Rectangle())
+            .onHover { over = $0 }
     }
 }
 

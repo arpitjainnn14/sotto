@@ -4,9 +4,9 @@
 
 Live English subtitles for any sound your Mac plays. Sotto shows them in a small box that floats over your video, also in full screen.
 
-It understands **Japanese, Spanish, French and English**, and can work out the language by itself.
+It understands **Japanese, Korean, Spanish, French and English**, and can work out the language by itself.
 
-![The Sotto box with its settings open](docs/sotto.png)
+![The Sotto box with its language list open](docs/sotto.png)
 
 ## What it does
 
@@ -27,7 +27,7 @@ It understands **Japanese, Spanish, French and English**, and can work out the l
 2. Drag **Sotto** to your Applications folder and open it.
 3. macOS will say that it cannot check the app, because Sotto is not notarized by Apple. If you trust it, go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. You can also build it yourself, as shown below.
 4. Allow Sotto to record system audio when macOS asks. It does not record your screen.
-5. For Japanese, Spanish or French, add the language in **System Settings > General > Language & Region > Translation Languages**. Sotto tells you if one is missing.
+5. For Japanese, Korean, Spanish or French, add the language in **System Settings > General > Language & Region > Translation Languages**. Sotto tells you if one is missing.
 
 The first start also downloads Apple's speech packs, which can take a few minutes.
 

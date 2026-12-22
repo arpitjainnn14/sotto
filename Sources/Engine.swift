@@ -5,12 +5,12 @@ import Speech
 import Translation
 
 enum Lang: String, CaseIterable, Identifiable {
-    case ja, es, fr, en
+    case ja, ko, es, fr, en
     var id: String { rawValue }
-    var name: String { ["ja": "Japanese", "es": "Spanish", "fr": "French", "en": "English"][rawValue]! }
-    var locale: Locale { Locale(identifier: ["ja": "ja_JP", "es": "es_ES", "fr": "fr_FR", "en": "en_US"][rawValue]!) }
-    /// One Japanese character carries about as much speech as two letters.
-    var weight: Double { self == .ja ? 2.2 : 1 }
+    var name: String { ["ja": "Japanese", "es": "Spanish", "fr": "French", "en": "English", "ko": "Korean"][rawValue]! }
+    var locale: Locale { Locale(identifier: ["ja": "ja_JP", "es": "es_ES", "fr": "fr_FR", "en": "en_US", "ko": "ko_KR"][rawValue]!) }
+    /// One Japanese or Korean character carries about as much speech as two letters.
+    var weight: Double { self == .ja || self == .ko ? 2.2 : 1 }
 }
 
 /// What one language's recogniser has produced lately. Auto mode compares these.
@@ -33,10 +33,10 @@ struct Ear {
     /// How much the recent text really reads like its own language, 0 to 1. The Spanish model writes English as English.
     func fits(_ lang: Lang, _ clock: Double) -> Double {
         let r = NLLanguageRecognizer()
-        r.languageConstraints = [.japanese, .spanish, .french, .english]
+        r.languageConstraints = [.japanese, .korean, .spanish, .french, .english]
         let length = max(20, Int(recent(clock) / lang.weight * 1.25))   // letters, with room for spaces
         r.processString(String((tail + " " + block).suffix(length)))
-        return r.languageHypotheses(withMaximum: 4)[NLLanguage(rawValue: lang.rawValue)] ?? 0
+        return r.languageHypotheses(withMaximum: 5)[NLLanguage(rawValue: lang.rawValue)] ?? 0
     }
 }
 
@@ -161,10 +161,21 @@ final class Engine: ObservableObject {
     /// For tests: SOTTO_PRETEND_MISSING=ja,es
     private static let pretend = Set((ProcessInfo.processInfo.environment["SOTTO_PRETEND_MISSING"] ?? "").split(separator: ",").map(String.init))
 
+    /// For tests: SOTTO_PACKS_ONLY=1 acts like a Mac without the shared translation model.
+    private static let packsOnly = ProcessInfo.processInfo.environment["SOTTO_PACKS_ONLY"] != nil
+
+    /// Some Macs have one shared, better translation model. Others need a small pack for each language. Nil means neither is here.
+    static func strategy(_ l: Lang) async -> TranslationSession.Strategy? {
+        if pretend.contains(l.rawValue) { return nil }
+        for s in packsOnly ? [TranslationSession.Strategy.lowLatency] : [.highFidelity, .lowLatency] {
+            if await LanguageAvailability(preferredStrategy: s).status(from: .init(identifier: l.rawValue), to: .init(identifier: "en")) == .installed { return s }
+        }
+        return nil
+    }
+
     static func canTranslate(_ l: Lang) async -> Bool {
         if l == .en { return true }
-        if pretend.contains(l.rawValue) { return false }
-        return await LanguageAvailability().status(from: .init(identifier: l.rawValue), to: .init(identifier: "en")) == .installed
+        return await strategy(l) != nil
     }
 
     func checkPacks() async {
@@ -251,7 +262,11 @@ final class Engine: ObservableObject {
             try await request.downloadAndInstall()
         }
         var sessions: [Lang: TranslationSession] = [:]
-        for l in langs where l != .en && !missing.contains(l) { sessions[l] = TranslationSession(installedSource: .init(identifier: l.rawValue), target: english) }
+        for l in langs where l != .en {
+            guard let best = await Self.strategy(l) else { continue }
+            sessions[l] = TranslationSession(installedSource: .init(identifier: l.rawValue), target: english, preferredStrategy: best)
+        }
+        guard me == run else { return }
 
         let analyzer = SpeechAnalyzer(modules: modules)
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: modules) else {
