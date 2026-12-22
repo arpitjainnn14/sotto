@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>Sotto</string>
+<key>CFBundleIdentifier</key><string>local.sotto</string>
+<key>CFBundleIconFile</key><string>Sotto</string>
+<key>CFBundleName</key><string>Sotto</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>2.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>27.0</string>
+<key>LSUIElement</key><true/>
+<key>NSAudioCaptureUsageDescription</key><string>Sotto listens to the sound of your video to write English subtitles. The sound stays on this Mac.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Sotto turns the speech in your video into text on this Mac.</string>
+</dict></plist>
