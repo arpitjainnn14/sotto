@@ -40,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         host.sizingOptions = []   // the user sets the size, not the text
         panel.contentView = host
         layout.dropped = { [unowned self] in settle() }
+        layout.hide = { [unowned self] in if panel.isVisible { toggle() } }
         layout.transcript = { [unowned self] in showTranscript() }
         layout.flipped = UserDefaults.standard.bool(forKey: "flipped")
         let restored = panel.setFrameUsingName("sotto")
@@ -54,6 +55,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                 ("Move to Bottom Centre", #selector(recentre))] {
             menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
         }
+        menu.addItem(.separator())
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        menu.addItem(withTitle: "Sotto \(version)", action: nil, keyEquivalent: "")
+        menu.addItem(withTitle: "Get Updates…", action: #selector(updates), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Sotto", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
@@ -89,6 +94,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func toggle() {
         if panel.isVisible { panel.orderOut(nil); engine.stop() } else { panel.orderFrontRegardless(); engine.start() }
     }
+
+    @objc func updates() { NSWorkspace.shared.open(URL(string: "https://github.com/arpitjainnn14/sotto/releases/latest")!) }
 
     @objc func showTranscript() {
         if transcript == nil {
@@ -159,6 +166,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     let before = box; settle(); print("flip:", layout.flipped, "box moved by", box.minY - before.minY)
                     layout.settings = true
                 }
+                if n == 21 { print("menu:", item.menu!.items.map(\.title).joined(separator: " | ")) }
+                if n == 44 { layout.hide(); print("after X: visible", panel.isVisible, "listening", engine.running, "transcript lines", engine.history.count) }
                 if n == 22 { shot(panel.contentView, "flipped"); layout.settings = false; recentre() }
                 if n == 40 { showTranscript() }
                 if n == 42 { shot(transcript?.contentView, "transcript"); transcript?.close(); try? srt(engine.history).write(to: dir.appendingPathComponent("out.srt"), atomically: true, encoding: .utf8) }

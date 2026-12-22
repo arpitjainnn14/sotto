@@ -153,6 +153,25 @@ final class Engine: ObservableObject {
     /// The language being spoken now. Nil while Auto is still deciding.
     @Published private(set) var current: Lang?
     @Published var history: [Said] = []
+    /// Languages whose translation pack is not on this Mac.
+    @Published private(set) var missing: Set<Lang> = []
+    /// The language being spoken, when it cannot be translated yet.
+    var needs: Lang? { running ? current.flatMap { missing.contains($0) ? $0 : nil } : nil }
+
+    /// For tests: SOTTO_PRETEND_MISSING=ja,es
+    private static let pretend = Set((ProcessInfo.processInfo.environment["SOTTO_PRETEND_MISSING"] ?? "").split(separator: ",").map(String.init))
+
+    static func canTranslate(_ l: Lang) async -> Bool {
+        if l == .en { return true }
+        if pretend.contains(l.rawValue) { return false }
+        return await LanguageAvailability().status(from: .init(identifier: l.rawValue), to: .init(identifier: "en")) == .installed
+    }
+
+    func checkPacks() async {
+        var gone: Set<Lang> = []
+        for l in Lang.allCases where !(await Self.canTranslate(l)) { gone.insert(l) }
+        if gone != missing { missing = gone }
+    }
 
     var audioFile: URL?                       // test mode: read a file and not the speakers
     var onRow: ((Row, String, Double) -> Void)?   // test mode: row, the text it replaced, sound clock
@@ -213,17 +232,10 @@ final class Engine: ObservableObject {
 
     private func begin(_ me: Int) async throws {
         let english = Locale.Language(identifier: "en")
-        var langs = choice.map { [$0] } ?? Lang.allCases
-        var ready: [Lang] = []
-        for l in langs {
-            if l == .en { ready.append(l); continue }
-            if await LanguageAvailability().status(from: .init(identifier: l.rawValue), to: english) == .installed { ready.append(l) }
-        }
-        if ready.isEmpty, let l = langs.first {
-            throw NSError(domain: "Sotto", code: 1, userInfo: [NSLocalizedDescriptionKey:
-                "The \(l.name) translation pack is missing. Add it in System Settings > General > Language & Region > Translation Languages."])
-        }
-        langs = ready
+        // Listen for every language, also one that cannot be translated yet, so Sotto can say what is missing.
+        let langs = choice.map { [$0] } ?? Lang.allCases
+        await checkPacks()
+        guard me == run else { return }
         let transcribers = langs.map { ($0, SpeechTranscriber(locale: $0.locale, transcriptionOptions: [],
                                                               reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])) }
         let modules = transcribers.map(\.1)
@@ -239,7 +251,7 @@ final class Engine: ObservableObject {
             try await request.downloadAndInstall()
         }
         var sessions: [Lang: TranslationSession] = [:]
-        for l in langs where l != .en { sessions[l] = TranslationSession(installedSource: .init(identifier: l.rawValue), target: english) }
+        for l in langs where l != .en && !missing.contains(l) { sessions[l] = TranslationSession(installedSource: .init(identifier: l.rawValue), target: english) }
 
         let analyzer = SpeechAnalyzer(modules: modules)
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: modules) else {
@@ -279,12 +291,17 @@ final class Engine: ObservableObject {
         status = listening
     }
 
-    private var listening: String { choice.map { "Listening for \($0.name)" } ?? "Listening" }
+    private var listening: String {
+        if let l = needs {
+            return "\(choice == nil ? "This sounds like \(l.name). " : "")Sotto needs a free Apple download to translate \(l.name). Open Settings, click Translation Languages, then download \(l.name)."
+        }
+        return choice.map { "Listening for \($0.name)" } ?? "Listening"
+    }
 
     private func result(_ lang: Lang, _ text: String, _ from: Double, _ to: Double, _ final: Bool) {
         let clock = feeder?.clock ?? to
         ears[lang, default: Ear()].take(text, from, to, final: final, lang: lang, clock: clock)
-        if current == lang { heard(text, from: from, to: to, final: final) }
+        if current == lang, !missing.contains(lang) { heard(text, from: from, to: to, final: final) }
         if choice == nil { decide(clock) }
     }
 
@@ -296,15 +313,15 @@ final class Engine: ObservableObject {
         guard let best = scores.first, best.score > 0.55, best.lang != current else { rival = nil; return }
         let second = scores.dropFirst().first?.score ?? 0
         guard best.score > second * 1.3 else { rival = nil; return }
-        if current != nil {   // do not jump because of one foreign word
-            if rival?.lang != best.lang { rival = (best.lang, clock); return }
-            guard clock - rival!.since > 0.9 else { return }
-        }
+        // The same language must win for about a second. One foreign word or a bad first guess is not enough.
+        if rival?.lang != best.lang { rival = (best.lang, clock); return }
+        guard clock - rival!.since > 0.9 else { return }
         rival = nil
         current = best.lang
         onSwitch?(best.lang, clock)
         rows.removeAll { !$0.done }
         previous = []
+        if missing.contains(best.lang) { rows = []; status = listening; return }
         guard let ear = ears[best.lang], !ear.block.isEmpty else { locked = 0; return }
         // Skip what this recogniser wrote while another language was being spoken.
         let old = letters(ear.block) - Int(ear.recent(clock) / best.lang.weight)
@@ -402,6 +419,11 @@ final class Engine: ObservableObject {
         while me == run, !Task.isCancelled {
             try? await Task.sleep(for: .seconds(1))
             guard me == run else { return }
+            if let l = needs {   // carry on without a click once the download is there
+                if await Self.canTranslate(l) { if me == run { start() }; return }
+                if status != listening { status = listening }
+                continue
+            }
             if Date().timeIntervalSince(lastText) > 7 { rows.removeAll { $0.done } }
             guard rows.isEmpty, audioFile == nil else { continue }
             // A paused video also counts as playing, so warn only if no sound has ever arrived.

@@ -6,8 +6,8 @@
 <key>CFBundleIconFile</key><string>Sotto</string>
 <key>CFBundleName</key><string>Sotto</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.0</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>1.1</string>
+<key>CFBundleVersion</key><string>2</string>
 <key>LSMinimumSystemVersion</key><string>27.0</string>
 <key>LSUIElement</key><true/>
 <key>NSAudioCaptureUsageDescription</key><string>Sotto listens to the sound of your video to write English subtitles. The sound stays on this Mac.</string>

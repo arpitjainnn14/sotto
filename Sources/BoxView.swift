@@ -10,6 +10,7 @@ final class Layout: ObservableObject {
     var boxHeight = 40.0
     var dropped: () -> Void = {}          // called when a drag ends
     var transcript: () -> Void = {}
+    var hide: () -> Void = {}
 }
 
 extension Color { static let sotto = Color(red: 1, green: 0.824, blue: 0.247) }
@@ -85,8 +86,15 @@ struct BoxView: View {
     // MARK: words
 
     private var box: some View {
-        words
-            .allowsHitTesting(false)
+        VStack(alignment: .leading, spacing: 8) {
+            words.allowsHitTesting(false)
+            if engine.needs != nil {
+                chip("Open Settings", true) {
+                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Localization-Settings.extension")!)
+                }
+                .padding(.leading, 24)
+            }
+        }
             .padding(.horizontal, 14).padding(.vertical, 10)
             .background {
                 ZStack {
@@ -114,6 +122,7 @@ struct BoxView: View {
                 Text(engine.status ?? "Listening").font(.system(size: 13, weight: .medium)).opacity(0.85)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            .padding(.trailing, open ? 20 : 0)   // room for the width arrows
         } else {
             VStack(alignment: .leading, spacing: size * 0.35) {
                 ForEach(rows) { r in
@@ -158,7 +167,7 @@ struct BoxView: View {
             tool(engine.running ? "pause.fill" : "play.fill", engine.running ? "Pause" : "Start") { engine.running ? engine.stop() : engine.start() }
             tool("text.quote", "Transcript") { layout.transcript() }
             tool("slider.horizontal.3", "Settings", on: layout.settings) { layout.settings.toggle() }
-            tool("xmark", "Quit Sotto") { NSApp.terminate(nil) }
+            tool("xmark", "Hide Sotto") { layout.hide() }
         }
         .padding(4)
         .background(Color(white: 0.11), in: RoundedRectangle(cornerRadius: 12))
@@ -181,7 +190,7 @@ struct BoxView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 4) {
                 chip("Auto", engine.choice == nil) { engine.choice = nil }
-                ForEach(Lang.allCases) { l in chip(l.name, engine.choice == l) { engine.choice = l } }
+                ForEach(Lang.allCases) { l in chip(l.name, engine.choice == l, missing: engine.missing.contains(l)) { engine.choice = l } }
             }
             HStack(spacing: 24) {
                 stepper("Text size", "\(Int(size))", { size = max(14, size - 2) }, { size = min(44, size + 2) })
@@ -197,22 +206,27 @@ struct BoxView: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-            Text("Control-Option-S shows or hides Sotto from any app.").font(.system(size: 11)).opacity(0.65)
+            Text((engine.missing.isEmpty ? "" : "The arrow marks a language that needs a free download first. ") + "Control-Option-S shows or hides Sotto from any app.")
+                .fixedSize(horizontal: false, vertical: true).font(.system(size: 11)).opacity(0.65)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(white: 0.11), in: RoundedRectangle(cornerRadius: 12))
     }
 
-    private func chip(_ name: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
+    private func chip(_ name: String, _ on: Bool, missing: Bool = false, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(name).font(.system(size: 13, weight: on ? .semibold : .regular)).lineLimit(1).fixedSize()
+            HStack(spacing: 4) {
+                Text(name).font(.system(size: 13, weight: on ? .semibold : .regular)).lineLimit(1).fixedSize()
+                if missing { Image(systemName: "arrow.down.circle").font(.system(size: 11, weight: .semibold)) }
+            }
                 .foregroundStyle(on ? .black : .white)
                 .padding(.horizontal, 9).frame(height: 26)
                 .background(on ? Color.sotto : Color(white: 0.2), in: RoundedRectangle(cornerRadius: 7))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityLabel(missing ? "\(name), needs a download" : name)
     }
 
     private func stepper(_ name: String, _ value: String, _ less: @escaping () -> Void, _ more: @escaping () -> Void) -> some View {
